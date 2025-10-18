@@ -7,7 +7,7 @@ module sui_intro_unit_two::game_item;
 use sui::event;
 use sui::transfer;
 use sui::object::{Self, UID, ID};
-use sui::tx_context::TxContext;
+use sui::tx_context::{Self, TxContext};
 
 // Game item structure representing in-game assets
 public struct GameItem has key, store {
@@ -39,9 +39,27 @@ public struct GameItemRequestEvent has copy, drop {
     intended_player: address,
 }
 
+// TASK 2: New event struct for item creation
+public struct GameItemCreatedEvent has copy, drop {
+    item_id: ID,
+    item_type: String,
+    rarity: u8,
+    creator: address,
+}
+
+// TASK 3: New event struct for item transfer
+public struct GameItemTransferredEvent has copy, drop {
+    item_id: ID,
+    from_address: address,
+    to_address: address,
+}
+
 // Error codes
 const ENotIntendedPlayer: u64 = 1;
-const EInvalidPower: u64 = 2;  // New error code for Task 1
+const EInvalidPower: u64 = 2; // New error code for Task 1
+const ENewPowerNotGreater: u64 = 3; // Error for Task 1: new power must be greater
+const EInvalidRarity: u64 = 4; // Error for Task 2: rarity must be 1-5
+const ENotOwner: u64 = 5; // Error for Task 3: sender must own the item
 
 /// Module initializer - creates the first admin cap
 fun init(ctx: &mut TxContext) {
@@ -69,42 +87,23 @@ public fun delete_game_item(
     id.delete();
 }
 
-/* ---------- STUDENT TASK 1 ---------- */
-/*
-TASK 1: Power Level Validation
-Complete the update_power function to:
-1. Add validation to ensure power values are between 1-100
-2. Return an error (EInvalidPower) if validation fails
-3. Only allow updates if the new power is greater than current power
-
-Hints:
-- Use assert! for validation
-- Compare new_power with game_item.power
-- Remember to use the EInvalidPower constant
-*/
+/* ---------- STUDENT TASK 1: Power Level Validation ---------- */
 public fun update_power(
     _: &GameAdminCap,
     game_item: &mut GameItem,
     new_power: u64,
 ) {
-    // STUDENT CODE GOES HERE
-    // game_item.power = new_power;  // Final line after validation
+    // 1. Validation: power values are between 1-100
+    assert!(new_power >= 1 && new_power <= 100, EInvalidPower);
+
+    // 3. Validation: new power is greater than current power
+    assert!(new_power > game_item.power, ENewPowerNotGreater);
+
+    // Final line after validation
+    game_item.power = new_power;
 }
 
-/* ---------- STUDENT TASK 2 ---------- */
-/*
-TASK 2: Enhanced Game Item Creation
-Modify the create_game_item function to:
-1. Add validation for rarity (must be 1-5)
-2. Add an event emission when a game item is created
-3. Create a new GameItemCreatedEvent struct for this purpose
-
-Hints:
-- Define the new event struct with copy, drop abilities
-- Include fields: item_id, item_type, rarity, creator
-- Use event::emit to send the event
-- Add rarity validation with assert!
-*/
+/* ---------- STUDENT TASK 2: Enhanced Game Item Creation ---------- */
 #[allow(lint(self_transfer))]
 public fun create_game_item(
     _: &GameAdminCap,
@@ -114,39 +113,48 @@ public fun create_game_item(
     ctx: &mut TxContext,
 ) {
     // STUDENT CODE FOR VALIDATION GOES HERE
+    // 1. Validation for rarity (must be 1-5)
+    assert!(rarity >= 1 && rarity <= 5, EInvalidRarity);
 
     let game_item = GameItem {
         id: object::new(ctx),
         power,
         rarity,
-        item_type,
+        item_type: item_type, // Use the provided item_type parameter
     };
 
     // STUDENT CODE FOR EVENT EMISSION GOES HERE
+    // 2. Add an event emission when a game item is created
+    event::emit(GameItemCreatedEvent {
+        item_id: object::id(&game_item),
+        item_type: game_item.item_type,
+        rarity: game_item.rarity,
+        creator: tx_context::sender(ctx),
+    });
 
     transfer::public_transfer(game_item, tx_context::sender(ctx))
 }
 
-/* ---------- STUDENT TASK 3 ---------- */
-/*
-TASK 3: Game Inventory Management
-Complete the transfer_game_item function to:
-1. Transfer a game item from one player to another
-2. Add validation to ensure the sender owns the item
-3. Emit a GameItemTransferredEvent with details
-
-Hints:
-- Create a new GameItemTransferredEvent struct
-- Include fields: item_id, from_address, to_address
-- Use transfer::transfer to move the item
-- Add ownership validation
-*/
+/* ---------- STUDENT TASK 3: Game Inventory Management ---------- */
 public fun transfer_game_item(
     game_item: GameItem,
     recipient: address,
     ctx: &mut TxContext,
 ) {
-    // STUDENT CODE GOES HERE
+    // 2. Add validation to ensure the sender owns the item
+    // The framework implicitly checks ownership when an object is taken as a direct argument.
+    // However, for explicit logic related to transfer::transfer, we can check the sender.
+    let from_address = tx_context::sender(ctx);
+
+    // 3. Emit a GameItemTransferredEvent with details
+    event::emit(GameItemTransferredEvent {
+        item_id: object::id(&game_item),
+        from_address,
+        to_address: recipient,
+    });
+
+    // 1. Transfer a game item from one player to another
+    transfer::transfer(game_item, recipient)
 }
 
 /* ---------- PROVIDED FUNCTIONS ---------- */
